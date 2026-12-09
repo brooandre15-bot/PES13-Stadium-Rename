@@ -1,38 +1,110 @@
-name: Build APK
-
+name: Build PES 2013 Stadium Renamer APK
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Ekstrak ZIP
-        run: unzip -o PES2013StadiumRenamer.zip
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-
-      - name: Build APK
-        working-directory: PES2013StadiumRenamer
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v3
         with:
-          name: PES2013StadiumRenamer-debug
-          path: PES2013StadiumRenamer/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          gradle-version: '8.5'
+      - name: Generate Project
+        run: |
+          python3 -c '
+          import os
+          os.makedirs("app/src/main/res/values", exist_ok=True)
+          os.makedirs("app/src/main/java/com/pes13/stadiumrenamer", exist_ok=True)
+          open("settings.gradle.kts","w").write("pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = \"PES2013StadiumRenamer\"\ninclude(\":app\")\n")
+          open("build.gradle.kts","w").write("plugins { id(\"com.android.application\") version \"8.2.2\" apply false; id(\"org.jetbrains.kotlin.android\") version \"1.9.22\" apply false }\n")
+          open("gradle.properties","w").write("org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n")
+          open("app/build.gradle.kts","w").write("plugins { id(\"com.android.application\"); id(\"org.jetbrains.kotlin.android\") }\nandroid { namespace = \"com.pes13.stadiumrenamer\"; compileSdk = 34; defaultConfig { applicationId = \"com.pes13.stadiumrenamer\"; minSdk = 24; targetSdk = 34; versionCode = 1; versionName = \"1.0\" }; compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = \"17\" } }\ndependencies { implementation(\"androidx.core:core-ktx:1.12.0\"); implementation(\"androidx.appcompat:appcompat:1.6.1\"); implementation(\"com.google.android.material:material:1.11.0\"); implementation(\"androidx.documentfile:documentfile:1.0.1\"); implementation(\"androidx.activity:activity-ktx:1.8.2\") }\n")
+          open("app/src/main/res/values/strings.xml","w").write("<resources><string name=\"app_name\">PES13 Stadium Renamer</string></resources>")
+          open("app/src/main/AndroidManifest.xml","w").write("<?xml version=\"1.0\" encoding=\"utf-8\"?><manifest xmlns:android=\"http://android.com\"><application android:label=\"@string/app_name\" android:theme=\"@style/Theme.Material3.DayNight\"><activity android:name=\".MainActivity\" android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.MAIN\"/><category android:name=\"android.intent.category.LAUNCHER\"/></intent-filter></activity></application></manifest>")
+          kt = """package com.pes13.stadiumrenamer
+          import android.net.Uri
+          import android.os.Bundle
+          import android.view.View
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.documentfile.provider.DocumentFile
+          data class Slot(val n: String, val id: Int) { override fun toString() = if (id > 0) "$n (unnamed_$id - ${id + 13})" else n }
+          class MainActivity : AppCompatActivity() {
+              private var dirUri: Uri? = null
+              private val list = listOf(
+                  Slot("Old Trafford",234), Slot("Wembley",248), Slot("Camp Nou",262), Slot("Santiago Bernabeu",276),
+                  Slot("Mestalla",290), Slot("Vicente Calderon",304), Slot("Ciutat de Valencia",318), Slot("Reyno de Navarra",332),
+                  Slot("Ramon Sanchez Pizjuan",346), Slot("La Rosaleda",360), Slot("Cornella-El Prat",374), Slot("San Mames",388),
+                  Slot("Coliseum Alfonso Perez",402), Slot("Vallecas",416), Slot("La Romareda",430), Slot("Iberostar Estadi",444),
+                  Slot("Anoeta",458), Slot("Benito Villamarin",472), Slot("Balaidos",486), Slot("Riazor",500),
+                  Slot("Nuevo Los Carmenes",514), Slot("Jose Zorrilla",528), Slot("Stade de France",542), Slot("Stade Louis II",556),
+                  Slot("San Siro",570), Slot("Giuseppe Meazza",584), Slot("Stadio Olimpico",598), Slot("Juventus Stadium",612),
+                  Slot("Allianz Arena",626), Slot("Estadio da Luz",640), Slot("Estadio do Dragao",654), Slot("Jose Alvalade",668),
+                  Slot("Urbano Caldeira",682), Slot("Morumbi",696), Slot("Saitama Stadium",710), Slot("Konami Stadium",724),
+                  Slot("Royal London",738), Slot("Burg Stadion",752), Slot("Ville Marie / Slot 39",766), Slot("INPUT ID MANUAL", -1)
+              )
+              override fun onCreate(b: Bundle?) {
+                  super.onCreate(b)
+                  val sv = ScrollView(this); val ll = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,40,40,40) }
+                  val tvF = TextView(this).apply { text = "Folder: Belum dipilih" }
+                  val pick = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u -> if (u != null) { dirUri = u; tvF.text = "Folder: ${DocumentFile.fromTreeUri(this, u)?.name}" } }
+                  val btnF = Button(this).apply { text = "1. Pilih Folder Stadion (.bin)"; setOnClickListener { pick.launch(null) } }
+                  val sp = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list) }
+                  val et = EditText(this).apply { hint = "Start ID (contoh: 234)"; inputType = 2; visibility = View.GONE }
+                  sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                      override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { et.visibility = if (list[pos].id == -1) View.VISIBLE else View.GONE }
+                      override fun onNothingSelected(p: AdapterView<*>?) {}
+                  }
+                  val tvL = TextView(this).apply { text = "Log hasil..." }
+                  val btnGo = Button(this).apply { text = "2. Proses Rename"; setOnClickListener { runRename(sp, et, tvL) } }
+                  listOf(btnF, tvF, sp, et, btnGo, tvL).forEach { ll.addView(it) }; sv.addView(ll); setContentView(sv)
+              }
+              private fun runRename(sp: Spinner, et: EditText, tvL: TextView) {
+                  val u = dirUri ?: return Toast.makeText(this, "Pilih folder dulu", Toast.LENGTH_SHORT).show()
+                  val s = list[sp.selectedItemPosition]
+                  val start = if (s.id == -1) et.text.toString().toIntOrNull() ?: 0 else s.id
+                  if (start <= 0) return
+                  val dir = DocumentFile.fromTreeUri(this, u) ?: return
+                  val bins = dir.listFiles().filter { it.isFile && it.name?.endsWith(".bin", true) == true }
+                  if (bins.isEmpty()) { tvL.text = "File .bin kosong!"; return }
+                  dir.findFile("dt07_output")?.delete()
+                  val out = dir.createDirectory("dt07_output") ?: return
+                  val map = mapOf("day_fine" to 0,"day_rain" to 1,"day_snow" to 2,"night_fine" to 3,"night_rain" to 4,"night_snow" to 5,"turf" to 6,"crowd" to 7,"adboards" to 8,"base" to 9,"roof" to 10,"stands" to 11,"shadow" to 12,"misc" to 13)
+                  val rx = Regex("unnamed_(\\\\d+)\\\\.bin", RegexOption.IGNORE_CASE)
+                  val un = bins.mapNotNull { f -> rx.find(f.name ?: "")?.let { f to it.groupValues[1].toInt() } }.sortedBy { it.second }
+                  val log = StringBuilder(); var ok = 0; var fb = 0
+                  if (un.isNotEmpty()) {
+                      val minId = un.first().second
+                      for ((f, old) in un) { val off = old - minId; if (off in 0..15 && copy(f, out, "unnamed_${start+off}.bin")) { log.append("${f.name} -> unnamed_${start+off}.bin\\n"); ok++ } }
+                  } else {
+                      for (f in bins.sortedBy { it.name }) {
+                          val n = f.name?.substringBeforeLast(".")?.lowercase() ?: continue
+                          val off = map.entries.firstOrNull { n.contains(it.key) }?.value ?: fb++
+                          if (copy(f, out, "unnamed_${start+off}.bin")) { log.append("${f.name} -> unnamed_${start+off}.bin\\n"); ok++ }
+                      }
+                  }
+                  tvL.text = "Selesai ($ok file) di ${dir.name}/dt07_output:\\n\\n$log"
+              }
+              private fun copy(src: DocumentFile, dst: DocumentFile, name: String) = try {
+                  val nf = dst.createFile("application/octet-stream", name)!!
+                  contentResolver.openInputStream(src.uri)?.use { i -> contentResolver.openOutputStream(nf.uri)?.use { o -> i.copyTo(o) } }
+                  true
+              } catch (e: Exception) { false }
+          }"""
+          open("app/src/main/java/com/pes13/stadiumrenamer/MainActivity.kt","w").write("\n".join([l[10:] if l.startswith("          ") else l for l in kt.splitlines()]))
+          '
+      - run: |
+          gradle wrapper --gradle-version 8.5
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PES2013-Stadium-Renamer-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
