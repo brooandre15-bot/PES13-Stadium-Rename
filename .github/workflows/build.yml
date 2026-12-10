@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 8
-                  versionName = "3.2"
+                  versionCode = 9
+                  versionName = "4.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -136,8 +136,24 @@ jobs:
           import java.util.zip.CRC32
           import java.util.zip.Inflater
 
+          // Urutan dan nama asli game, sesuai PES 2013 Stadium Files Renamer v0.2a
+          val STADIUM_NAMES = listOf(
+              "San Siro", "Camp Nou", "Estadio Del Nuevo Triunfo", "Stade de Saggitaire",
+              "Stade Louis II", "Old Trafford", "Ville Marie Stadium", "Bristol Mary Stadium",
+              "Mohamed Lewis Stadium", "Konami Stadium", "Nouvo Stadio della Juventus", "Stadio Olimpico",
+              "Estadio de Escorpiao", "Stadio Orione", "Rose Park Stadium", "Santiago Bernabeu",
+              "Royal London Stadium", "Burg Stadion", "Estadio do Morumbi", "Estadio Urbano Caldeira",
+              "Estadio Da Luz", "Estadio Do Dragao", "Estadio Jose Alvalade", "Stade de France",
+              "Wembley Stadium", "Estadio De Palenque", "Estadio Amazonas", "Giuzeppe Meazza",
+              "Saitama Stadium 2002", "Allianz Arena", "Camp de Mestalla", "Vicente Calderon",
+              "Ciutat de Valencia", "Reyno de Navarra", "Ramon Sanchez Pizjuan", "La Rosaleda",
+              "Estadio RCD Espanyol", "Camp San Mames", "Benito Villamarin", "Coliseum Alfonso Perez",
+              "Nuevo Los Carmenes", "Iberostar Estadi", "Anoeta", "Campo de Futbol de Vallecas",
+              "Estadio de La Romareda"
+          )
+
           data class Slot(val n: Int) {
-              override fun toString() = if (n == 8) "Slot 8 - Bristol Mary Stadium" else "Slot $n"
+              override fun toString() = "$n. ${STADIUM_NAMES[n - 1]}"
           }
 
           class MainActivity : AppCompatActivity() {
@@ -165,7 +181,7 @@ jobs:
                   }
               }
 
-              private val list = (1..44).map { Slot(it) }
+              private val list = (1..45).map { Slot(it) }
 
               // Nomor awal grup tekstur di dt07: 4 cuaca per slot, mulai slot 1
               private val textureStart = intArrayOf(
@@ -183,7 +199,8 @@ jobs:
                   1581, 1589, 1598, 1607, 1616, 1624, 1632, 1640, 1648, 1653, 1658, 1663,
                   1668, 1678, 1689, 1699, 1709, 1721, 1732, 1743, 1754, 1762, 1769, 1777,
                   1785, 1793, 1801, 1809, 1817, 1824, 1831, 1838, 1846, 1854, 1861, 1868,
-                  1875, 1881, 1887, 1893, 1899, 1906, 1914, 1921
+                  1875, 1881, 1887, 1893, 1899, 1906, 1914, 1921,
+                  1928, 1936, 1944, 1952
               )
               // Nomor awal grup global texture: satu per slot, mulai slot 0
               private val globalStart = intArrayOf(
@@ -223,7 +240,8 @@ jobs:
                   10, 10, 10, 10, 4, 4, 4, 4, 7, 7, 7, 7, 5, 5, 5, 5,
                   6, 6, 6, 6, 6, 7, 7, 7, 6, 6, 6, 6, 3, 3, 3, 3,
                   8, 9, 8, 8, 10, 9, 9, 9, 6, 5, 6, 6, 6, 6, 6, 6,
-                  5, 5, 5, 6, 6, 5, 5, 5, 4, 4, 4, 4, 5, 6, 5, 5
+                  5, 5, 5, 6, 6, 5, 5, 5, 4, 4, 4, 4, 5, 6, 5, 5,
+                  6, 6, 6, 6
               )
               private val globalSize = intArrayOf(
                   10, 10, 5, 4, 4, 5, 3, 2, 4, 3, 5, 3, 5, 3, 6, 6,
@@ -233,7 +251,7 @@ jobs:
 
               // Pindahkan file unnamed milik satu slot ke slot lain, posisi di dalam grup tetap
               private fun moveSlot(old: Int, slot: Int): Int? {
-                  for (s in 1..44) {
+                  for (s in 1..45) {
                       for (w in 0..3) {
                           val from = 4 * (s - 1) + w
                           val to = 4 * (slot - 1) + w
