@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 4
-                  versionName = "1.3"
+                  versionCode = 5
+                  versionName = "2.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -136,8 +136,8 @@ jobs:
           import java.util.zip.CRC32
           import java.util.zip.Inflater
 
-          data class Slot(val n: String, val id: Int) {
-              override fun toString() = if (id > 0) "$n (unnamed_$id-${id + 25})" else n
+          data class Slot(val n: Int) {
+              override fun toString() = "Slot $n (rumput ${58 + 4 * n}-${61 + 4 * n}, langit ${2328 + 4 * n}-${2331 + 4 * n})"
           }
 
           class MainActivity : AppCompatActivity() {
@@ -165,16 +165,8 @@ jobs:
                   }
               }
 
-              private val names = listOf(
-                  "Old Trafford", "Wembley", "Camp Nou", "Santiago Bernabeu", "Mestalla", "Vicente Calderon",
-                  "Ciutat de Valencia", "Reyno de Navarra", "Ramon Sanchez Pizjuan", "La Rosaleda", "Cornella-El Prat",
-                  "San Mames", "Coliseum Alfonso Perez", "Vallecas", "La Romareda", "Iberostar Estadi", "Anoeta",
-                  "Benito Villamarin", "Balaidos", "Riazor", "Nuevo Los Carmenes", "Jose Zorrilla", "Stade de France",
-                  "Stade Louis II", "San Siro", "Giuseppe Meazza", "Stadio Olimpico", "Juventus Stadium", "Allianz Arena",
-                  "Estadio da Luz", "Estadio do Dragao", "Jose Alvalade", "Urbano Caldeira", "Morumbi", "Saitama Stadium",
-                  "Konami Stadium", "Royal London", "Burg Stadion", "Ville Marie / Slot 39"
-              )
-              private val list = names.mapIndexed { i, n -> Slot(n, 234 + i * 14) } + Slot("INPUT ID MANUAL", -1)
+              // Slot 0-44: susunan dt07 yang dikenali dari daftar file
+              private val list = (0..44).map { Slot(it) }
 
               private fun rounded(color: String) = GradientDrawable().apply {
                   setColor(Color.parseColor(color))
@@ -217,21 +209,6 @@ jobs:
                       setBackgroundColor(Color.parseColor("#1E1E1E"))
                       setPadding(16, 16, 16, 16)
                   }
-                  val manual = EditText(this).apply {
-                      hint = "Start ID (contoh: 234)"
-                      setHintTextColor(Color.GRAY)
-                      setTextColor(Color.WHITE)
-                      setBackgroundColor(Color.parseColor("#1E1E1E"))
-                      setPadding(24, 24, 24, 24)
-                      inputType = 2
-                      visibility = View.GONE
-                  }
-                  spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                      override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                          manual.visibility = if (list[pos].id == -1) View.VISIBLE else View.GONE
-                      }
-                      override fun onNothingSelected(p: AdapterView<*>?) {}
-                  }
                   val tvLog = TextView(this).apply {
                       text = "Log hasil akan tampil di sini..."
                       setTextColor(Color.parseColor("#CFD8DC"))
@@ -245,10 +222,8 @@ jobs:
                       setTextColor(Color.WHITE)
                       background = rounded("#1565C0")
                       setOnClickListener {
-                          val slot = list[spinner.selectedItemPosition]
-                          val start = if (slot.id == -1) manual.text.toString().toIntOrNull() ?: 0 else slot.id
                           try {
-                              tvLog.text = process(start)
+                              tvLog.text = process(list[spinner.selectedItemPosition].n)
                           } catch (e: Exception) {
                               tvLog.text = "GAGAL: ${e.message}"
                           }
@@ -301,7 +276,7 @@ jobs:
                           }.start()
                       }
                   }
-                  listOf(title, btnFolder, tvFolder, spinner, manual, gap(28), btnGo, gap(24), btnList, gap(24), tvLog)
+                  listOf(title, btnFolder, tvFolder, spinner, gap(28), btnGo, gap(24), btnList, gap(24), tvLog)
                       .forEach { layout.addView(it) }
                   scroll.addView(layout)
                   setContentView(scroll)
@@ -323,68 +298,37 @@ jobs:
                   }
               }
 
-              private fun clean(s: String) = s.trim().lowercase().replace('_', '-')
-
-              // Urutan 26 file GDB (belum teruji di game)
-              private val gdbOrder = listOf(
-                  "3dmodel.bin", "parameter.bin", "global_texture_1.bin", "global_texture_2.bin",
-                  "stadium_board_1.bin", "stadium_board_2.bin"
-              ) + listOf("day-fine", "day-rain", "night-fine", "night-rain").flatMap { weather ->
-                  listOf("model", "texture_1", "turf", "sky", "lightmap").map { "$weather/$it.bin" }
-              }
-
-              private fun process(start: Int): String {
+              private fun process(slot: Int): String {
                   val uri = u ?: return "Pilih folder dulu"
-                  if (start <= 0) return "Isi Start ID yang benar"
                   val dir = DocumentFile.fromTreeUri(this, uri) ?: return "Folder tidak bisa dibuka"
                   val all = mutableListOf<Pair<DocumentFile, String>>()
                   scan(dir, "", all)
                   val bins = all.filter { it.second.endsWith(".bin", true) }.sortedBy { it.second }
                   if (bins.isEmpty()) return "File .bin kosong!"
 
-                  // Peta buatan sendiri (opsional), per baris: day-fine/turf.bin=0
-                  val map = gdbOrder.mapIndexed { i, name -> clean(name) to i }.toMap().toMutableMap()
-                  all.firstOrNull { it.second.equals("gdb_map.txt", true) }?.let { (file, _) ->
-                      contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { reader ->
-                          reader.readLines().forEach { line ->
-                              val value = line.substringAfter('=', "").trim().toIntOrNull()
-                              if (value != null && value in 0..25) map[clean(line.substringBefore('='))] = value
-                          }
-                      }
+                  val weathers = listOf("day-fine", "day-rain", "night-fine", "night-rain")
+                  val targets = mutableMapOf<String, Int>()
+                  weathers.forEachIndexed { w, weather ->
+                      targets["$weather/turf.bin"] = 58 + 4 * slot + w
+                      targets["$weather/sky.bin"] = 2328 + 4 * slot + w
                   }
 
-                  val unnamed = Regex("unnamed_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
-                  val minOld = bins.mapNotNull {
-                      unnamed.matchEntire(it.second.substringAfterLast('/'))?.groupValues?.get(1)?.toIntOrNull()
-                  }.minOrNull() ?: 0
-                  val plan = bins.map { (file, path) ->
-                      val match = unnamed.matchEntire(path.substringAfterLast('/'))
-                      val offset = if (match != null) {
-                          match.groupValues[1].toIntOrNull()?.let { it - minOld }?.takeIf { it in 0..25 }
-                      } else {
-                          val p = clean(path)
-                          map.entries.firstOrNull { p == it.key || p.endsWith("/" + it.key) }?.value
-                      }
-                      Triple(file, path, offset)
-                  }
-                  val repeated = plan.mapNotNull { it.third }.groupBy { it }.filter { it.value.size > 1 }.keys
-
-                  val log = StringBuilder()
+                  // Folder output terpisah per slot agar hasil lama tidak tercampur
+                  val outName = "dt07_output_slot$slot"
                   var out: DocumentFile? = null
+                  val log = StringBuilder()
+                  val skipped = StringBuilder()
                   var ok = 0
-                  for ((file, path, offset) in plan) {
-                      if (offset == null) {
-                          log.append("LEWATI (tidak dikenali): $path\n")
+                  for ((file, path) in bins) {
+                      val id = targets[path.lowercase().replace('_', '-')]
+                      if (id == null) {
+                          skipped.append("  $path\n")
                           continue
                       }
-                      if (offset in repeated) {
-                          log.append("BENTROK, tidak disalin: $path\n")
-                          continue
-                      }
-                      val folder = out ?: dir.findFile("dt07_output") ?: dir.createDirectory("dt07_output")
-                          ?: return "Gagal membuat folder dt07_output"
+                      val folder = out ?: dir.findFile(outName) ?: dir.createDirectory(outName)
+                          ?: return "Gagal membuat folder $outName"
                       out = folder
-                      val target = "unnamed_${start + offset}.bin"
+                      val target = "unnamed_$id.bin"
                       if (copy(file, folder, target)) {
                           log.append("OK: $path -> $target\n")
                           ok++
@@ -392,7 +336,7 @@ jobs:
                           log.append("ERROR: $path\n")
                       }
                   }
-                  return "Selesai ($ok file) di ${dir.name}/dt07_output\nUrutan belum teruji, backup dt07.img dahulu.\n\n$log"
+                  return "Selesai ($ok dari 8 file) di ${dir.name}/$outName\n\n$log\nBelum teridentifikasi, tidak disalin:\n$skipped"
               }
 
               private fun walk(tree: Uri, docId: String, prefix: String, depth: Int, onFile: (Uri, String) -> Unit) {
