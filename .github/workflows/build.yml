@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 9
-                  versionName = "4.0"
+                  versionCode = 10
+                  versionName = "5.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -115,27 +115,10 @@ jobs:
           </manifest>
           EOF
 
-          cat > app/src/main/java/com/pes13/stadiumrenamer/MainActivity.kt <<'EOF'
+          cat > app/src/main/java/com/pes13/stadiumrenamer/Peta.kt <<'EOF'
           package com.pes13.stadiumrenamer
 
-          import android.graphics.Color
-          import android.graphics.Typeface
-          import android.graphics.drawable.GradientDrawable
-          import android.net.Uri
-          import android.os.Bundle
-          import android.provider.DocumentsContract
-          import android.view.View
-          import android.view.WindowManager
-          import android.widget.*
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.appcompat.app.AppCompatActivity
-          import androidx.documentfile.provider.DocumentFile
-          import java.io.ByteArrayOutputStream
-          import java.nio.ByteBuffer
-          import java.nio.ByteOrder
-          import java.util.zip.CRC32
-          import java.util.zip.Inflater
-
+          // Peta nomor dt07, disamakan dengan tabel PES 2013 Stadium Files Renamer v0.2a
           // Urutan dan nama asli game, sesuai PES 2013 Stadium Files Renamer v0.2a
           val STADIUM_NAMES = listOf(
               "San Siro", "Camp Nou", "Estadio Del Nuevo Triunfo", "Stade de Saggitaire",
@@ -152,37 +135,10 @@ jobs:
               "Estadio de La Romareda"
           )
 
-          data class Slot(val n: Int) {
-              override fun toString() = "$n. ${STADIUM_NAMES[n - 1]}"
-          }
+          val WEATHERS = listOf("day-fine", "day-rain", "night-fine", "night-rain")
 
-          class MainActivity : AppCompatActivity() {
-              private var u: Uri? = null
-              private lateinit var tvFolder: TextView
-
-              private var report = ""
-
-              private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-                  if (uri != null) {
-                      try {
-                          contentResolver.openOutputStream(uri, "wt")!!.use { it.write(report.toByteArray()) }
-                          Toast.makeText(this, "Daftar tersimpan", Toast.LENGTH_LONG).show()
-                      } catch (e: Exception) {
-                          Toast.makeText(this, "Gagal menyimpan: ${e.message}", Toast.LENGTH_LONG).show()
-                      }
-                  }
-              }
-
-              private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-                  if (uri != null) {
-                      u = uri
-                      tvFolder.text = "Folder: ${DocumentFile.fromTreeUri(this, uri)?.name}"
-                      tvFolder.setTextColor(Color.WHITE)
-                  }
-              }
-
-              private val list = (1..45).map { Slot(it) }
-
+          // Kunci yang diawali # adalah file tanpa nama GDB
+          object Peta {
               // Nomor awal grup tekstur di dt07: 4 cuaca per slot, mulai slot 1
               private val textureStart = intArrayOf(
                   258, 267, 276, 285, 294, 303, 312, 321, 330, 341, 352, 363,
@@ -210,25 +166,6 @@ jobs:
                   2915, 2920, 2926, 2932, 2940, 2947, 2955, 2960, 2966, 2974
               )
 
-              private fun targetsFor(slot: Int): Map<String, Int> {
-                  val t = mutableMapOf(
-                      "3dmodel.bin" to 2978 + slot,
-                      "parameter.bin" to 3024 + slot,
-                      "stadium-board-1.bin" to 3117 + 4 * slot,
-                      "stadium-board-2.bin" to 3118 + 4 * slot,
-                      "global-texture-1.bin" to globalStart[slot],
-                      "global-texture-2.bin" to globalStart[slot] + 1
-                  )
-                  listOf("day-fine", "day-rain", "night-fine", "night-rain").forEachIndexed { w, weather ->
-                      t["$weather/turf.bin"] = 58 + 4 * slot + w
-                      t["$weather/model.bin"] = 1959 + 4 * slot + w
-                      t["$weather/sky.bin"] = 2324 + 4 * slot + w
-                      t["$weather/lightmap.bin"] = 2508 + 4 * slot + w
-                      t["$weather/texture-1.bin"] = textureStart[4 * (slot - 1) + w]
-                  }
-                  return t
-              }
-
               private val textureSize = intArrayOf(
                   7, 7, 7, 7, 7, 7, 7, 7, 9, 9, 9, 9, 8, 8, 8, 8,
                   8, 8, 8, 8, 6, 6, 6, 6, 7, 7, 7, 7, 12, 12, 12, 12,
@@ -249,27 +186,166 @@ jobs:
                   5, 3, 4, 2, 3, 4, 4, 6, 5, 6, 3, 4, 6, 3
               )
 
-              // Pindahkan file unnamed milik satu slot ke slot lain, posisi di dalam grup tetap
-              private fun moveSlot(old: Int, slot: Int): Int? {
-                  for (s in 1..45) {
-                      for (w in 0..3) {
-                          val from = 4 * (s - 1) + w
-                          val to = 4 * (slot - 1) + w
-                          val k = old - textureStart[from]
-                          if (k >= 0 && k < textureSize[from]) {
-                              return if (k < textureSize[to]) textureStart[to] + k else null
-                          }
-                      }
-                      val g = old - globalStart[s]
-                      if (g >= 0 && g < globalSize[s]) {
-                          return if (g < globalSize[slot]) globalStart[slot] + g else null
-                      }
-                      val board = old - (3116 + 4 * s)
-                      if (board >= 0 && board < 4) return 3116 + 4 * slot + board
-                      val key = targetsFor(s).entries.firstOrNull { it.value == old }?.key
-                      if (key != null) return targetsFor(slot)[key]
+
+              private fun build(slot: Int): Map<String, Int> {
+                  val t = LinkedHashMap<String, Int>()
+                  WEATHERS.forEachIndexed { w, weather ->
+                      t["$weather/turf.bin"] = 58 + 4 * slot + w
+                      t["$weather/model.bin"] = 1959 + 4 * slot + w
+                      t["$weather/sky.bin"] = 2324 + 4 * slot + w
+                      t["$weather/lightmap.bin"] = 2508 + 4 * slot + w
+                      t["$weather/#x"] = 2140 + 4 * slot + w
+                      val group = 4 * (slot - 1) + w
+                      for (n in 0 until textureSize[group]) t["$weather/texture-${n + 1}.bin"] = textureStart[group] + n
                   }
+                  t["3dmodel.bin"] = 2978 + slot
+                  t["parameter.bin"] = 3024 + slot
+                  t["stadium-board-1.bin"] = 3117 + 4 * slot
+                  t["stadium-board-2.bin"] = 3118 + 4 * slot
+                  t["#board3"] = 3119 + 4 * slot
+                  t["#board4"] = 3116 + 4 * slot
+                  for (n in 0 until globalSize[slot]) t["global-texture-${n + 1}.bin"] = globalStart[slot] + n
+                  t["preview.bin"] = 1262 + slot
+                  return t
+              }
+
+              private val tables by lazy { (1..45).map { build(it) } }
+
+              private val reverse by lazy {
+                  val r = HashMap<Int, MutableList<Pair<Int, String>>>()
+                  for (slot in 1..45) for ((key, n) in table(slot)) r.getOrPut(n) { mutableListOf() }.add(slot to key)
+                  r
+              }
+
+              fun table(slot: Int): Map<String, Int> = tables[slot - 1]
+
+              // Nama GDB dari path file; null kalau bukan nama GDB
+              fun gdbKey(path: String): String? {
+                  val parts = path.lowercase().replace('_', '-').split('/')
+                  val name = parts.last()
+                  val parent = parts.getOrNull(parts.size - 2)
+                  if (parent != null && parent in WEATHERS) {
+                      val key = "$parent/$name"
+                      if (table(1).containsKey(key) || name.startsWith("texture-")) return key
+                  }
+                  if (name == "3dmodel.bin" || name == "parameter.bin" || name == "preview.bin") return name
+                  if (Regex("(global-texture|stadium-board)-\\d+\\.bin").matches(name)) return name
                   return null
+              }
+
+              // Nomor dari nama seperti unnamed_90.bin (awalan bebas)
+              fun number(path: String): Int? {
+                  val name = path.substringAfterLast('/')
+                  val n = Regex(".+_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
+                      .matchEntire(name)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+                  return if (reverse.containsKey(n)) n else null
+              }
+
+              // Stadion asal yang paling banyak cocok
+              fun mainSource(numbers: List<Int>): Int {
+                  val sure = numbers.filter { reverse[it]?.size == 1 }
+                  val votes = (if (sure.isEmpty()) numbers else sure)
+                      .flatMap { n -> reverse[n].orEmpty().map { it.first }.distinct() }
+                  return votes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
+              }
+
+              // (stadion asal, kunci) dari sebuah nomor
+              fun resolve(n: Int, main: Int): Pair<Int, String>? {
+                  val found = reverse[n] ?: return null
+                  return found.firstOrNull { it.first == main }
+                      ?: found.firstOrNull { it.second != "preview.bin" }
+                      ?: found.first()
+              }
+
+              fun gdbName(key: String): String {
+                  val folder = if ('/' in key) key.substringBeforeLast('/') + "/" else ""
+                  return folder + key.substringAfterLast('/').replace('-', '_')
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/pes13/stadiumrenamer/MainActivity.kt <<'EOF'
+          package com.pes13.stadiumrenamer
+
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Bundle
+          import android.provider.DocumentsContract
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AlertDialog
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.documentfile.provider.DocumentFile
+          import java.io.ByteArrayOutputStream
+          import java.nio.ByteBuffer
+          import java.nio.ByteOrder
+          import java.util.zip.CRC32
+          import java.util.zip.Inflater
+
+          data class Slot(val n: Int) {
+              override fun toString() = "$n. ${STADIUM_NAMES[n - 1]}"
+          }
+
+          class Src(val uri: Uri, val path: String)
+
+          class MainActivity : AppCompatActivity() {
+              private var u: Uri? = null
+              private var picked: List<Uri> = emptyList()
+              private var dest: Uri? = null
+              private var report = ""
+              private val buttons = mutableListOf<Button>()
+              private val list = (1..45).map { Slot(it) }
+              private lateinit var tvSource: TextView
+              private lateinit var tvDest: TextView
+              private lateinit var tvLog: TextView
+
+              private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+                  if (uri != null) {
+                      try {
+                          contentResolver.openOutputStream(uri, "wt")!!.use { it.write(report.toByteArray()) }
+                          Toast.makeText(this, "Daftar tersimpan", Toast.LENGTH_LONG).show()
+                      } catch (e: Exception) {
+                          Toast.makeText(this, "Gagal menyimpan: ${e.message}", Toast.LENGTH_LONG).show()
+                      }
+                  }
+              }
+
+              private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                  if (uri != null) {
+                      u = uri
+                      picked = emptyList()
+                      showChoices()
+                  }
+              }
+
+              private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                  if (uris.isNotEmpty()) {
+                      picked = uris
+                      u = null
+                      showChoices()
+                  }
+              }
+
+              private val destPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                  if (uri != null) {
+                      dest = uri
+                      showChoices()
+                  }
+              }
+
+              private fun folderName(uri: Uri?) = uri?.let { DocumentFile.fromTreeUri(this, it)?.name }
+
+              private fun showChoices() {
+                  tvSource.text = when {
+                      picked.isNotEmpty() -> "Sumber: ${picked.size} file dipilih manual"
+                      u != null -> "Sumber: folder ${folderName(u)}"
+                      else -> "Sumber: belum dipilih"
+                  }
+                  tvDest.text = "Simpan ke: ${folderName(dest) ?: "di dalam folder sumber"}"
               }
 
               private fun rounded(color: String) = GradientDrawable().apply {
@@ -279,10 +355,58 @@ jobs:
 
               private fun gap(h: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, h) }
 
+              private fun button(label: String, color: String, action: () -> Unit) = Button(this).apply {
+                  text = label
+                  setTextColor(Color.WHITE)
+                  background = rounded(color)
+                  setOnClickListener { action() }
+                  buttons.add(this)
+              }
+
+              private fun label(value: String, color: String) = TextView(this).apply {
+                  text = value
+                  setTextColor(Color.parseColor(color))
+                  setPadding(0, 12, 0, 20)
+              }
+
+              private fun input(hintText: String) = EditText(this).apply {
+                  hint = hintText
+                  setSingleLine()
+                  setTextColor(Color.WHITE)
+                  setHintTextColor(Color.parseColor("#78909C"))
+              }
+
+              private fun check(value: String, on: Boolean) = CheckBox(this).apply {
+                  text = value
+                  isChecked = on
+                  setTextColor(Color.parseColor("#CFD8DC"))
+              }
+
+              // Jalankan pekerjaan di thread terpisah supaya layar tidak macet
+              private fun background(message: String, work: () -> String) {
+                  buttons.forEach { it.isEnabled = false }
+                  tvLog.text = message
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  Thread {
+                      val result = try {
+                          work()
+                      } catch (e: Throwable) {
+                          "GAGAL: ${e.message}"
+                      }
+                      runOnUiThread {
+                          window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                          buttons.forEach { it.isEnabled = true }
+                          tvLog.text = result
+                      }
+                  }.start()
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   window.statusBarColor = Color.parseColor("#121212")
                   u = savedInstanceState?.getString("dir")?.let { Uri.parse(it) }
+                  dest = savedInstanceState?.getString("dest")?.let { Uri.parse(it) }
+                  picked = savedInstanceState?.getStringArrayList("files")?.map { Uri.parse(it) } ?: emptyList()
 
                   val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#121212")) }
                   val layout = LinearLayout(this).apply {
@@ -296,24 +420,9 @@ jobs:
                       setTextColor(Color.parseColor("#66BB6A"))
                       setPadding(0, 0, 0, 32)
                   }
-                  tvFolder = TextView(this).apply {
-                      val name = u?.let { DocumentFile.fromTreeUri(this@MainActivity, it)?.name }
-                      text = "Folder: ${name ?: "Belum dipilih"}"
-                      setTextColor(Color.parseColor("#B0BEC5"))
-                      setPadding(0, 16, 0, 28)
-                  }
-                  val btnFolder = Button(this).apply {
-                      text = "1. Pilih Folder Stadion (.bin)"
-                      setTextColor(Color.WHITE)
-                      background = rounded("#2E7D32")
-                      setOnClickListener { picker.launch(null) }
-                  }
-                  val spinner = Spinner(this).apply {
-                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list)
-                      setBackgroundColor(Color.parseColor("#1E1E1E"))
-                      setPadding(16, 16, 16, 16)
-                  }
-                  val tvLog = TextView(this).apply {
+                  tvSource = label("", "#FFFFFF")
+                  tvDest = label("", "#B0BEC5")
+                  tvLog = TextView(this).apply {
                       text = "Log hasil akan tampil di sini..."
                       setTextColor(Color.parseColor("#CFD8DC"))
                       setBackgroundColor(Color.parseColor("#1A1A1A"))
@@ -321,30 +430,49 @@ jobs:
                       textSize = 13f
                       setTextIsSelectable(true)
                   }
-                  val btnGo = Button(this).apply {
-                      text = "2. Proses & Rename ke Folder Output"
-                      setTextColor(Color.WHITE)
-                      background = rounded("#1565C0")
+                  val spinner = Spinner(this).apply {
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list)
+                      setBackgroundColor(Color.parseColor("#1E1E1E"))
+                      setPadding(16, 16, 16, 16)
                   }
-                  btnGo.setOnClickListener {
+                  val prefix = input("Awalan nama baru (kosong = unnamed)")
+                  val keep = check("Simpan file asli (Keep Files)", true)
+                  val preview = check("Ikutkan preview.bin (berisiko, lihat catatan)", false)
+                  val stadiumName = input("Nama stadion untuk folder GDB")
+
+                  val btnFolder = button("1. Pilih Folder Stadion (.bin)", "#2E7D32") { folderPicker.launch(null) }
+                  val btnFiles = button("atau Pilih File Manual", "#2E7D32") { filePicker.launch(arrayOf("*/*")) }
+                  val btnDest = button("Pilih Folder Simpan (opsional)", "#455A64") { destPicker.launch(null) }
+                  val btnGo = button("2. Proses & Rename ke Stadion Tujuan", "#1565C0") {
                       val slot = list[spinner.selectedItemPosition].n
-                      btnGo.isEnabled = false
-                      btnFolder.isEnabled = false
-                      tvLog.text = "Menyalin file, tunggu sebentar..."
-                      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                      Thread {
-                          val result = try {
-                              process(slot)
-                          } catch (e: Throwable) {
-                              "GAGAL: ${e.message}"
-                          }
-                          runOnUiThread {
-                              window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                              btnGo.isEnabled = true
-                              btnFolder.isEnabled = true
-                              tvLog.text = result
-                          }
-                      }.start()
+                      val head = prefix.text.toString().replace(Regex("[^A-Za-z0-9 _.-]"), "").trim().trimEnd('_')
+                          .ifEmpty { "unnamed" }
+                      val keepFiles = keep.isChecked
+                      val withPreview = preview.isChecked
+                      val start = {
+                          background("Menyalin file, tunggu sebentar...") { process(slot, head, keepFiles, withPreview) }
+                      }
+                      if (keepFiles) {
+                          start()
+                      } else {
+                          AlertDialog.Builder(this)
+                              .setTitle("Hapus file asli?")
+                              .setMessage("File asli akan dihapus setelah berhasil disalin.")
+                              .setPositiveButton("Lanjut") { _, _ -> start() }
+                              .setNegativeButton("Batal", null)
+                              .show()
+                      }
+                  }
+                  val btnCheck = button("Cek File & Ketersediaan Stadion", "#EF6C00") {
+                      background("Mengecek file...") { checkFiles() }
+                  }
+                  val btnExport = button("unnamed -> Folder GDB (Stadium Server)", "#00695C") {
+                      val name = stadiumName.text.toString().replace(Regex("[\\\\/:*?\"<>|]"), "").trim().trim('.')
+                      if (name.isEmpty()) {
+                          tvLog.text = "Isi dulu nama stadion"
+                      } else {
+                          background("Membuat folder GDB...") { export(name) }
+                      }
                   }
                   val btnList = Button(this).apply {
                       text = "3. Buat Daftar File (untuk dicek)"
@@ -356,7 +484,7 @@ jobs:
                       if (root == null) {
                           tvLog.text = "Pilih folder dulu"
                       } else {
-                          btnList.isEnabled = false
+                          buttons.forEach { it.isEnabled = false }
                           tvLog.text = "Membaca file, jangan tutup aplikasi..."
                           window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                           val folderName = DocumentFile.fromTreeUri(this, root)?.name ?: "folder"
@@ -381,7 +509,7 @@ jobs:
                               }
                               runOnUiThread {
                                   window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                  btnList.isEnabled = true
+                                  buttons.forEach { it.isEnabled = true }
                                   if (message != null || total == 0) {
                                       tvLog.text = message ?: "File .bin kosong!"
                                   } else {
@@ -393,65 +521,182 @@ jobs:
                           }.start()
                       }
                   }
-                  listOf(title, btnFolder, tvFolder, spinner, gap(28), btnGo, gap(24), btnList, gap(24), tvLog)
-                      .forEach { layout.addView(it) }
+                  buttons.add(btnList)
+
+                  listOf(
+                      title, btnFolder, gap(16), btnFiles, tvSource,
+                      label("Stadion tujuan:", "#B0BEC5"), spinner, gap(24), btnDest, tvDest,
+                      prefix, keep, preview, gap(16), btnGo, gap(24), btnCheck, gap(40),
+                      stadiumName, btnExport, gap(40), btnList, gap(24), tvLog
+                  ).forEach { layout.addView(it) }
                   scroll.addView(layout)
                   setContentView(scroll)
+                  showChoices()
               }
 
               override fun onSaveInstanceState(outState: Bundle) {
                   super.onSaveInstanceState(outState)
                   outState.putString("dir", u?.toString())
+                  outState.putString("dest", dest?.toString())
+                  outState.putStringArrayList("files", ArrayList(picked.map { it.toString() }))
               }
 
-              private fun scan(dir: DocumentFile, prefix: String, out: MutableList<Pair<DocumentFile, String>>) {
+              private fun scan(dir: DocumentFile, prefix: String, depth: Int, out: MutableList<Src>) {
                   for (f in dir.listFiles()) {
                       val name = f.name ?: continue
                       if (f.isDirectory) {
-                          if (!name.startsWith("dt07_output")) scan(f, "$prefix$name/", out)
+                          if (depth < 3 && !name.startsWith("dt07_output") && name != "gdb_output") {
+                              scan(f, "$prefix$name/", depth + 1, out)
+                          }
                       } else {
-                          out.add(f to "$prefix$name")
+                          out.add(Src(f.uri, "$prefix$name"))
                       }
                   }
               }
 
-              private fun process(slot: Int): String {
-                  val uri = u ?: return "Pilih folder dulu"
-                  val dir = DocumentFile.fromTreeUri(this, uri) ?: return "Folder tidak bisa dibuka"
-                  val all = mutableListOf<Pair<DocumentFile, String>>()
-                  scan(dir, "", all)
-                  val bins = all.filter { it.second.endsWith(".bin", true) }.sortedBy { it.second }
-                  if (bins.isEmpty()) return "File .bin kosong!"
+              private fun sources(): List<Src> {
+                  val all = mutableListOf<Src>()
+                  if (picked.isNotEmpty()) {
+                      for (uri in picked) {
+                          val name = DocumentFile.fromSingleUri(this, uri)?.name ?: continue
+                          all.add(Src(uri, name))
+                      }
+                  } else {
+                      val root = u?.let { DocumentFile.fromTreeUri(this, it) } ?: return all
+                      // Nama folder cuaca ikut dibaca kalau folder itu sendiri yang dipilih
+                      val own = root.name?.lowercase()?.replace('_', '-')
+                      scan(root, if (own != null && own in WEATHERS) "$own/" else "", 0, all)
+                  }
+                  return all.filter { it.path.endsWith(".bin", true) }.sortedBy { it.path }
+              }
 
-                  val targets = targetsFor(slot)
+              private fun outputRoot(): DocumentFile? =
+                  (dest ?: u)?.let { DocumentFile.fromTreeUri(this, it) }
 
-                  // Folder output terpisah per slot agar hasil lama tidak tercampur
+              private fun child(dir: DocumentFile, name: String): DocumentFile =
+                  dir.findFile(name) ?: dir.createDirectory(name) ?: throw IllegalStateException("Gagal membuat folder $name")
+
+              private fun mainSource(files: List<Src>) = Peta.mainSource(
+                  files.filter { Peta.gdbKey(it.path) == null }.mapNotNull { Peta.number(it.path) }
+              )
+
+              // Kunci file di dalam stadion, baik dari nama GDB maupun dari nomor
+              private fun keyOf(path: String, main: Int): Pair<Int, String>? =
+                  Peta.gdbKey(path)?.let { 0 to it } ?: Peta.number(path)?.let { Peta.resolve(it, main) }
+
+              private fun process(slot: Int, head: String, keep: Boolean, withPreview: Boolean): String {
+                  val files = sources()
+                  if (files.isEmpty()) return "Pilih folder atau file .bin dulu"
+                  val base = outputRoot() ?: return "Untuk file manual, pilih dulu Folder Simpan"
+                  val main = mainSource(files)
+                  val table = Peta.table(slot)
                   val outName = "dt07_output_slot$slot"
                   var out: DocumentFile? = null
                   val log = StringBuilder()
                   val skipped = StringBuilder()
+                  val used = HashSet<String>()
                   var ok = 0
-                  for ((file, path) in bins) {
-                      val old = Regex("unnamed_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
-                          .matchEntire(path.substringAfterLast('/'))?.groupValues?.get(1)?.toIntOrNull()
-                      val id = if (old != null) moveSlot(old, slot) else targets[path.lowercase().replace('_', '-')]
-                      if (id == null) {
-                          skipped.append("  $path\n")
+                  for (file in files) {
+                      val found = keyOf(file.path, main)
+                      val id = found?.let { table[it.second] }
+                      val reason = when {
+                          found == null -> "tidak dikenali"
+                          found.second == "preview.bin" && !withPreview -> "preview.bin tidak dicentang"
+                          id == null -> "tidak ada tempat di stadion ini"
+                          else -> null
+                      }
+                      if (reason != null) {
+                          skipped.append("  ${file.path} ($reason)\n")
                           continue
                       }
-                      val folder = out ?: dir.findFile(outName) ?: dir.createDirectory(outName)
-                          ?: return "Gagal membuat folder $outName"
+                      val target = "${head}_$id.bin"
+                      if (!used.add(target)) {
+                          skipped.append("  ${file.path} (bentrok dengan file lain: $target)\n")
+                          continue
+                      }
+                      val folder = out ?: child(base, outName)
                       out = folder
-                      val target = "unnamed_$id.bin"
-                      if (copy(file, folder, target)) {
-                          log.append("OK: $path -> $target\n")
+                      if (copy(file.uri, folder, target)) {
+                          log.append("OK: ${file.path} -> $target")
+                          if (!keep && !delete(file.uri)) log.append(" (asli tidak bisa dihapus)")
+                          log.append('\n')
                           ok++
                       } else {
-                          log.append("ERROR: $path\n")
+                          log.append("ERROR: ${file.path}\n")
                       }
                   }
-                  val rest = if (skipped.isEmpty()) "" else "\nTidak dikenali, tidak disalin:\n$skipped"
-                  return "Selesai ($ok file) di ${dir.name}/$outName\n\n$log$rest"
+                  val rest = if (skipped.isEmpty()) "" else "\nTidak disalin:\n$skipped"
+                  return "Selesai ($ok file) di ${base.name}/$outName\n\n$log$rest"
+              }
+
+              private fun checkFiles(): String {
+                  val files = sources()
+                  if (files.isEmpty()) return "Pilih folder atau file .bin dulu"
+                  val main = mainSource(files)
+                  val found = files.mapNotNull { keyOf(it.path, main) }
+                  val unknown = files.filter { keyOf(it.path, main) == null }
+                  val r = StringBuilder("${files.size} file .bin, ${found.size} dikenali\n")
+                  val origins = found.filter { it.first > 0 }.groupingBy { it.first }.eachCount()
+                  if (origins.isEmpty()) {
+                      r.append("Format: folder GDB (Stadium Server)\n")
+                  } else {
+                      r.append("File ini milik:\n")
+                      for ((slot, n) in origins) r.append("  ${list[slot - 1]} ($n file)\n")
+                  }
+                  val keys = found.map { it.second }.filter { it != "preview.bin" }
+                  if (keys.isNotEmpty()) {
+                      val full = mutableListOf<String>()
+                      val partial = StringBuilder()
+                      for (s in list) {
+                          val n = keys.count { Peta.table(s.n).containsKey(it) }
+                          if (n == keys.size) full.add("  $s\n") else partial.append("  $s ($n/${keys.size})\n")
+                      }
+                      r.append("\nSEMUA file muat di (${full.size} stadion):\n")
+                      full.forEach { r.append(it) }
+                      if (partial.isNotEmpty()) r.append("\nTidak muat semua:\n$partial")
+                  }
+                  if (unknown.isNotEmpty()) {
+                      r.append("\nTidak dikenali:\n")
+                      unknown.forEach { r.append("  ${it.path}\n") }
+                  }
+                  return r.toString()
+              }
+
+              private fun export(name: String): String {
+                  val files = sources()
+                  if (files.isEmpty()) return "Pilih folder atau file unnamed dulu"
+                  val base = outputRoot() ?: return "Untuk file manual, pilih dulu Folder Simpan"
+                  val main = mainSource(files)
+                  var root: DocumentFile? = null
+                  val log = StringBuilder()
+                  val skipped = StringBuilder()
+                  val used = HashSet<String>()
+                  var ok = 0
+                  for (file in files) {
+                      val key = Peta.number(file.path)?.let { Peta.resolve(it, main) }?.second
+                      if (key == null || '#' in key) {
+                          skipped.append("  ${file.path}\n")
+                          continue
+                      }
+                      val path = Peta.gdbName(key)
+                      if (!used.add(path)) {
+                          skipped.append("  ${file.path} (bentrok: $path)\n")
+                          continue
+                      }
+                      var folder = root ?: child(child(base, "gdb_output"), name).also { stadium ->
+                          WEATHERS.forEach { child(stadium, it) }
+                      }
+                      root = folder
+                      if ('/' in path) folder = child(folder, path.substringBefore('/'))
+                      if (copy(file.uri, folder, path.substringAfterLast('/'))) {
+                          log.append("OK: ${file.path} -> $path\n")
+                          ok++
+                      } else {
+                          log.append("ERROR: ${file.path}\n")
+                      }
+                  }
+                  val rest = if (skipped.isEmpty()) "" else "\nTanpa nama GDB, tidak disalin:\n$skipped"
+                  return "Selesai ($ok file) di ${base.name}/gdb_output/$name\n\n$log$rest"
               }
 
               private fun walk(tree: Uri, docId: String, prefix: String, depth: Int, onFile: (Uri, String) -> Unit) {
@@ -520,12 +765,23 @@ jobs:
                   return "$head|n=$count|${parts.joinToString(";")}"
               }
 
-              private fun copy(src: DocumentFile, dstDir: DocumentFile, name: String): Boolean = try {
+              private fun copy(src: Uri, dstDir: DocumentFile, name: String): Boolean = try {
                   val dst = dstDir.findFile(name) ?: dstDir.createFile("application/octet-stream", name)!!
-                  contentResolver.openInputStream(src.uri)!!.use { input ->
-                      contentResolver.openOutputStream(dst.uri, "wt")!!.use { output -> input.copyTo(output) }
+                  // Jangan menimpa file sumber dengan dirinya sendiri
+                  if (DocumentsContract.getDocumentId(dst.uri) == DocumentsContract.getDocumentId(src)) {
+                      false
+                  } else {
+                      contentResolver.openInputStream(src)!!.use { input ->
+                          contentResolver.openOutputStream(dst.uri, "wt")!!.use { output -> input.copyTo(output) }
+                      }
+                      true
                   }
-                  true
+              } catch (e: Exception) {
+                  false
+              }
+
+              private fun delete(uri: Uri): Boolean = try {
+                  DocumentsContract.deleteDocument(contentResolver, uri)
               } catch (e: Exception) {
                   false
               }
