@@ -1,9 +1,6 @@
 name: Build PES 2013 Stadium Renamer APK
 
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+on: [push, workflow_dispatch]
 
 jobs:
   build:
@@ -13,8 +10,8 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
+          distribution: 'temurin'
 
       - uses: gradle/actions/setup-gradle@v3
         with:
@@ -22,8 +19,27 @@ jobs:
 
       - name: Generate Project
         run: |
-          set -e
-          mkdir -p app/src/main/res/values app/src/main/res/drawable app/src/main/res/drawable-anydpi-v26 app/src/main/java/com/pes13/stadiumrenamer
+          mkdir -p app/src/main/res/values app/src/main/res/mipmap-xxxhdpi app/src/main/java/com/pes13/stadiumrenamer
+
+          # Ikon lapangan bulat
+          python3 - <<'EOF'
+          import zlib, struct
+          raw = bytearray()
+          for y in range(192):
+              raw.append(0)
+              for x in range(192):
+                  dx, dy = x - 96, y - 96
+                  if dx*dx + dy*dy > 7744:
+                      raw += b"\x00\x00\x00\x00"
+                  elif (abs(dx) in (58, 59) and abs(dy) <= 42) or (abs(dy) in (41, 42) and abs(dx) <= 59) or (abs(dx) <= 1 and abs(dy) <= 42) or (144 <= dx*dx + dy*dy <= 225):
+                      raw += b"\xff\xff\xff\xff"
+                  else:
+                      raw += b"\x1b\x5e\x20\xff" if (x // 24) % 2 == 0 else b"\x2e\x7d\x32\xff"
+          def ck(t, d):
+              return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+          png = b"\x89PNG\r\n\x1a\n" + ck(b"IHDR", struct.pack(">IIBBBBB", 192, 192, 8, 6, 0, 0, 0)) + ck(b"IDAT", zlib.compress(bytes(raw))) + ck(b"IEND", b"")
+          open("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "wb").write(png)
+          EOF
 
           cat > settings.gradle.kts <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -31,7 +47,7 @@ jobs:
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories { google(); mavenCentral() }
           }
-          rootProject.name = "PES2013StadiumRenamer"
+          rootProject.name = "PES13Renamer"
           include(":app")
           EOF
 
@@ -59,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "1.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -76,13 +92,19 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="app_name">PES13 Stadium Renamer</string>
+          </resources>
+          EOF
+
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
+                  android:icon="@mipmap/ic_launcher"
                   android:label="@string/app_name"
-                  android:icon="@drawable/ic_launcher"
-                  android:theme="@style/AppTheme">
+                  android:theme="@style/Theme.Material3.Dark.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -93,52 +115,12 @@ jobs:
           </manifest>
           EOF
 
-          cat > app/src/main/res/values/strings.xml <<'EOF'
-          <resources>
-              <string name="app_name">PES13 Stadium Renamer</string>
-          </resources>
-          EOF
-
-          cat > app/src/main/res/values/themes.xml <<'EOF'
-          <resources>
-              <color name="bg">#121212</color>
-              <color name="icon_bg">#0F3D24</color>
-              <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
-                  <item name="android:windowBackground">@color/bg</item>
-                  <item name="android:statusBarColor">@color/bg</item>
-                  <item name="android:navigationBarColor">@color/bg</item>
-              </style>
-          </resources>
-          EOF
-
-          # Ikon: lapangan hijau (Android 7)
-          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="48dp" android:height="48dp"
-              android:viewportWidth="108" android:viewportHeight="108">
-              <path android:fillColor="#0F3D24" android:pathData="M0,0h108v108h-108z" />
-              <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:pathData="M26,34h56v40h-56z M54,34v40 M54,45a9,9 0 1,1 0,18a9,9 0 1,1 0,-18" />
-          </vector>
-          EOF
-          cat > app/src/main/res/drawable/ic_foreground.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp" android:height="108dp"
-              android:viewportWidth="108" android:viewportHeight="108">
-              <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:pathData="M28,36h52v36h-52z M54,36v36 M54,45a9,9 0 1,1 0,18a9,9 0 1,1 0,-18" />
-          </vector>
-          EOF
-          # Ikon adaptif (Android 8 ke atas)
-          cat > app/src/main/res/drawable-anydpi-v26/ic_launcher.xml <<'EOF'
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/icon_bg" />
-              <foreground android:drawable="@drawable/ic_foreground" />
-          </adaptive-icon>
-          EOF
-
           cat > app/src/main/java/com/pes13/stadiumrenamer/MainActivity.kt <<'EOF'
           package com.pes13.stadiumrenamer
 
+          import android.graphics.Color
           import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
           import android.net.Uri
           import android.os.Bundle
           import android.view.View
@@ -148,17 +130,18 @@ jobs:
           import androidx.documentfile.provider.DocumentFile
 
           data class Slot(val n: String, val id: Int) {
-              override fun toString() = if (id > 0) "$n (unnamed_$id - ${id + 13})" else n
+              override fun toString() = if (id > 0) "$n (unnamed_$id-${id + 13})" else n
           }
 
           class MainActivity : AppCompatActivity() {
-              private var dirUri: Uri? = null
+              private var u: Uri? = null
               private lateinit var tvFolder: TextView
 
-              private val pick = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
-                  if (u != null) {
-                      dirUri = u
-                      tvFolder.text = "Folder: ${DocumentFile.fromTreeUri(this, u)?.name}"
+              private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                  if (uri != null) {
+                      u = uri
+                      tvFolder.text = "Folder: ${DocumentFile.fromTreeUri(this, uri)?.name}"
+                      tvFolder.setTextColor(Color.WHITE)
                   }
               }
 
@@ -173,34 +156,53 @@ jobs:
               )
               private val list = names.mapIndexed { i, n -> Slot(n, 234 + i * 14) } + Slot("INPUT ID MANUAL", -1)
 
-              // Urutan ini perkiraan, cocokkan dengan isi dt07.img Anda
-              private val gdbMap = listOf(
-                  "day_fine", "day_rain", "day_snow", "night_fine", "night_rain", "night_snow", "turf",
-                  "crowd", "adboards", "base", "roof", "stands", "shadow", "misc"
-              ).withIndex().associate { it.value to it.index }
+              private fun rounded(color: String) = GradientDrawable().apply {
+                  setColor(Color.parseColor(color))
+                  cornerRadius = 24f
+              }
+
+              private fun gap(h: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, h) }
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  dirUri = savedInstanceState?.getString("dir")?.let { Uri.parse(it) }
+                  window.statusBarColor = Color.parseColor("#121212")
+                  u = savedInstanceState?.getString("dir")?.let { Uri.parse(it) }
 
+                  val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#121212")) }
                   val layout = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
-                      setPadding(40, 40, 40, 40)
+                      setPadding(44, 48, 44, 48)
                   }
-                  val title = TextView(this).apply { text = "PES13 Stadium Renamer"; textSize = 22f }
-                  val btnFolder = Button(this).apply {
-                      text = "1. Pilih Folder Stadion (.bin)"
-                      setOnClickListener { pick.launch(null) }
+                  val title = TextView(this).apply {
+                      text = "PES 2013 Stadium Renamer"
+                      textSize = 22f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(Color.parseColor("#66BB6A"))
+                      setPadding(0, 0, 0, 32)
                   }
                   tvFolder = TextView(this).apply {
-                      val name = dirUri?.let { DocumentFile.fromTreeUri(this@MainActivity, it)?.name }
+                      val name = u?.let { DocumentFile.fromTreeUri(this@MainActivity, it)?.name }
                       text = "Folder: ${name ?: "Belum dipilih"}"
+                      setTextColor(Color.parseColor("#B0BEC5"))
+                      setPadding(0, 16, 0, 28)
+                  }
+                  val btnFolder = Button(this).apply {
+                      text = "1. Pilih Folder Stadion (.bin)"
+                      setTextColor(Color.WHITE)
+                      background = rounded("#2E7D32")
+                      setOnClickListener { picker.launch(null) }
                   }
                   val spinner = Spinner(this).apply {
                       adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, list)
+                      setBackgroundColor(Color.parseColor("#1E1E1E"))
+                      setPadding(16, 16, 16, 16)
                   }
                   val manual = EditText(this).apply {
                       hint = "Start ID (contoh: 234)"
+                      setHintTextColor(Color.GRAY)
+                      setTextColor(Color.WHITE)
+                      setBackgroundColor(Color.parseColor("#1E1E1E"))
+                      setPadding(24, 24, 24, 24)
                       inputType = 2
                       visibility = View.GONE
                   }
@@ -211,70 +213,108 @@ jobs:
                       override fun onNothingSelected(p: AdapterView<*>?) {}
                   }
                   val tvLog = TextView(this).apply {
-                      text = "Log hasil..."
-                      typeface = Typeface.MONOSPACE
+                      text = "Log hasil akan tampil di sini..."
+                      setTextColor(Color.parseColor("#CFD8DC"))
+                      setBackgroundColor(Color.parseColor("#1A1A1A"))
+                      setPadding(28, 28, 28, 28)
+                      textSize = 13f
                       setTextIsSelectable(true)
                   }
                   val btnGo = Button(this).apply {
-                      text = "2. Proses Rename"
+                      text = "2. Proses & Rename ke Folder Output"
+                      setTextColor(Color.WHITE)
+                      background = rounded("#1565C0")
                       setOnClickListener {
                           val slot = list[spinner.selectedItemPosition]
                           val start = if (slot.id == -1) manual.text.toString().toIntOrNull() ?: 0 else slot.id
                           try {
-                              tvLog.text = runRename(start)
+                              tvLog.text = process(start)
                           } catch (e: Exception) {
                               tvLog.text = "GAGAL: ${e.message}"
                           }
                       }
                   }
-                  listOf(title, btnFolder, tvFolder, spinner, manual, btnGo, tvLog).forEach { layout.addView(it) }
-                  setContentView(ScrollView(this).apply { addView(layout) })
+                  listOf(title, btnFolder, tvFolder, spinner, manual, gap(28), btnGo, gap(24), tvLog)
+                      .forEach { layout.addView(it) }
+                  scroll.addView(layout)
+                  setContentView(scroll)
               }
 
               override fun onSaveInstanceState(outState: Bundle) {
                   super.onSaveInstanceState(outState)
-                  outState.putString("dir", dirUri?.toString())
+                  outState.putString("dir", u?.toString())
               }
 
-              private fun runRename(start: Int): String {
-                  val uri = dirUri ?: return "Pilih folder dulu"
+              private fun scan(dir: DocumentFile, prefix: String, out: MutableList<Pair<DocumentFile, String>>) {
+                  for (f in dir.listFiles()) {
+                      val name = f.name ?: continue
+                      if (f.isDirectory) {
+                          if (!name.startsWith("dt07_output")) scan(f, "$prefix$name/", out)
+                      } else {
+                          out.add(f to "$prefix$name")
+                      }
+                  }
+              }
+
+              private fun clean(s: String) = s.trim().lowercase().replace('-', '_')
+
+              private fun process(start: Int): String {
+                  val uri = u ?: return "Pilih folder dulu"
                   if (start <= 0) return "Isi Start ID yang benar"
                   val dir = DocumentFile.fromTreeUri(this, uri) ?: return "Folder tidak bisa dibuka"
-                  val bins = dir.listFiles()
-                      .filter { it.isFile && it.name?.endsWith(".bin", true) == true }
-                      .sortedBy { it.name }
-                  if (bins.isEmpty()) return "Tidak ada file .bin di folder ini"
-                  val out = dir.findFile("dt07_output") ?: dir.createDirectory("dt07_output")
-                      ?: return "Gagal membuat folder dt07_output"
+                  val all = mutableListOf<Pair<DocumentFile, String>>()
+                  scan(dir, "", all)
+                  val bins = all.filter { it.second.endsWith(".bin", true) }.sortedBy { it.second }
+                  if (bins.isEmpty()) return "File .bin kosong!"
 
-                  val unnamed = Regex("unnamed_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
-                  val used = mutableSetOf<Int>()
-                  val log = StringBuilder()
-                  var ok = 0
-                  for (f in bins) {
-                      val name = f.name ?: continue
-                      val match = unnamed.matchEntire(name)
-                      val offset = if (match != null) {
-                          val old = match.groupValues[1].toIntOrNull() ?: 0
-                          if (old >= 234 && old < 234 + names.size * 14) (old - 234) % 14 else null
-                      } else {
-                          gdbMap[name.substringBeforeLast(".").lowercase().replace('-', '_').replace(' ', '_')]
-                      }
-                      if (offset == null) {
-                          log.append("Dilewati (tidak dikenali): $name\n")
-                      } else if (!used.add(offset)) {
-                          log.append("Dilewati (bentrok): $name\n")
-                      } else {
-                          val target = "unnamed_${start + offset}.bin"
-                          if (copy(f, out, target)) {
-                              log.append("$name -> $target\n")
-                              ok++
-                          } else {
-                              log.append("ERROR: $name\n")
+                  // Peta buatan sendiri (opsional), per baris: day-fine/turf.bin=0
+                  val map = mutableMapOf<String, Int>()
+                  all.firstOrNull { it.second.equals("gdb_map.txt", true) }?.let { (file, _) ->
+                      contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { reader ->
+                          reader.readLines().forEach { line ->
+                              val value = line.substringAfter('=', "").trim().toIntOrNull()
+                              if (value != null && value in 0..13) map[clean(line.substringBefore('='))] = value
                           }
                       }
                   }
-                  return "Selesai ($ok file) di ${dir.name}/dt07_output\n\n$log"
+
+                  val unnamed = Regex("unnamed_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
+                  val plan = bins.map { (file, path) ->
+                      val match = unnamed.matchEntire(path.substringAfterLast('/'))
+                      val old = match?.groupValues?.get(1)?.toIntOrNull()
+                      val offset = if (match != null) {
+                          if (old != null && old >= 234 && old < 234 + names.size * 14) (old - 234) % 14 else null
+                      } else {
+                          map[clean(path)]
+                      }
+                      Triple(file, path, offset)
+                  }
+                  val repeated = plan.mapNotNull { it.third }.groupBy { it }.filter { it.value.size > 1 }.keys
+
+                  val log = StringBuilder()
+                  var out: DocumentFile? = null
+                  var ok = 0
+                  for ((file, path, offset) in plan) {
+                      if (offset == null) {
+                          log.append("LEWATI (belum ada peta): $path\n")
+                          continue
+                      }
+                      if (offset in repeated) {
+                          log.append("BENTROK, tidak disalin: $path\n")
+                          continue
+                      }
+                      val folder = out ?: dir.findFile("dt07_output") ?: dir.createDirectory("dt07_output")
+                          ?: return "Gagal membuat folder dt07_output"
+                      out = folder
+                      val target = "unnamed_${start + offset}.bin"
+                      if (copy(file, folder, target)) {
+                          log.append("OK: $path -> $target\n")
+                          ok++
+                      } else {
+                          log.append("ERROR: $path\n")
+                      }
+                  }
+                  return "Selesai ($ok file) di ${dir.name}/dt07_output:\n\n$log"
               }
 
               private fun copy(src: DocumentFile, dstDir: DocumentFile, name: String): Boolean = try {
