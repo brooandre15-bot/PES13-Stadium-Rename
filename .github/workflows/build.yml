@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "2.0"
+                  versionCode = 6
+                  versionName = "3.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -137,7 +137,7 @@ jobs:
           import java.util.zip.Inflater
 
           data class Slot(val n: Int) {
-              override fun toString() = "Slot $n (rumput ${58 + 4 * n}-${61 + 4 * n}, langit ${2328 + 4 * n}-${2331 + 4 * n})"
+              override fun toString() = if (n == 8) "Slot 8 - Bristol Mary Stadium" else "Slot $n"
           }
 
           class MainActivity : AppCompatActivity() {
@@ -165,8 +165,52 @@ jobs:
                   }
               }
 
-              // Slot 0-44: susunan dt07 yang dikenali dari daftar file
-              private val list = (0..44).map { Slot(it) }
+              private val list = (1..44).map { Slot(it) }
+
+              // Nomor awal grup tekstur di dt07: 4 cuaca per slot, mulai slot 1
+              private val textureStart = intArrayOf(
+                  258, 267, 276, 285, 294, 303, 312, 321, 330, 341, 352, 363,
+                  374, 384, 394, 404, 414, 424, 434, 444, 454, 462, 470, 478,
+                  486, 495, 504, 513, 522, 536, 550, 564, 578, 592, 606, 620,
+                  634, 646, 658, 671, 684, 694, 704, 714, 724, 734, 745, 756,
+                  767, 779, 791, 803, 815, 824, 833, 842, 852, 864, 876, 888,
+                  900, 913, 926, 939, 952, 963, 975, 987, 999, 1005, 1011, 1017,
+                  1023, 1027, 1031, 1035, 1039, 1045, 1054, 1060, 1066, 1075, 1084, 1093,
+                  1102, 1115, 1128, 1141, 1154, 1165, 1176, 1187, 1198, 1209, 1221, 1233,
+                  1245, 1257, 1269, 1281, 1293, 1305, 1317, 1329, 1341, 1350, 1359, 1368,
+                  1377, 1386, 1395, 1404, 1413, 1425, 1437, 1449, 1461, 1467, 1473, 1479,
+                  1485, 1494, 1503, 1512, 1521, 1528, 1535, 1542, 1549, 1557, 1565, 1573,
+                  1581, 1589, 1598, 1607, 1616, 1624, 1632, 1640, 1648, 1653, 1658, 1663,
+                  1668, 1678, 1689, 1699, 1709, 1721, 1732, 1743, 1754, 1762, 1769, 1777,
+                  1785, 1793, 1801, 1809, 1817, 1824, 1831, 1838, 1846, 1854, 1861, 1868,
+                  1875, 1881, 1887, 1893, 1899, 1906, 1914, 1921
+              )
+              // Nomor awal grup global texture: satu per slot, mulai slot 0
+              private val globalStart = intArrayOf(
+                  2693, 2705, 2717, 2724, 2730, 2736, 2743, 2748, 2752, 2758, 2763, 2770,
+                  2775, 2782, 2787, 2795, 2803, 2808, 2812, 2817, 2822, 2827, 2831, 2837,
+                  2842, 2847, 2852, 2857, 2863, 2875, 2880, 2885, 2893, 2900, 2905, 2911,
+                  2915, 2920, 2926, 2932, 2940, 2947, 2955, 2960, 2966, 2974
+              )
+
+              private fun targetsFor(slot: Int): Map<String, Int> {
+                  val t = mutableMapOf(
+                      "3dmodel.bin" to 2978 + slot,
+                      "parameter.bin" to 3024 + slot,
+                      "stadium-board-1.bin" to 3117 + 4 * slot,
+                      "stadium-board-2.bin" to 3118 + 4 * slot,
+                      "global-texture-1.bin" to globalStart[slot],
+                      "global-texture-2.bin" to globalStart[slot] + 1
+                  )
+                  listOf("day-fine", "day-rain", "night-fine", "night-rain").forEachIndexed { w, weather ->
+                      t["$weather/turf.bin"] = 58 + 4 * slot + w
+                      t["$weather/model.bin"] = 1959 + 4 * slot + w
+                      t["$weather/sky.bin"] = 2324 + 4 * slot + w
+                      t["$weather/lightmap.bin"] = 2508 + 4 * slot + w
+                      t["$weather/texture-1.bin"] = textureStart[4 * (slot - 1) + w]
+                  }
+                  return t
+              }
 
               private fun rounded(color: String) = GradientDrawable().apply {
                   setColor(Color.parseColor(color))
@@ -306,12 +350,7 @@ jobs:
                   val bins = all.filter { it.second.endsWith(".bin", true) }.sortedBy { it.second }
                   if (bins.isEmpty()) return "File .bin kosong!"
 
-                  val weathers = listOf("day-fine", "day-rain", "night-fine", "night-rain")
-                  val targets = mutableMapOf<String, Int>()
-                  weathers.forEachIndexed { w, weather ->
-                      targets["$weather/turf.bin"] = 58 + 4 * slot + w
-                      targets["$weather/sky.bin"] = 2328 + 4 * slot + w
-                  }
+                  val targets = targetsFor(slot)
 
                   // Folder output terpisah per slot agar hasil lama tidak tercampur
                   val outName = "dt07_output_slot$slot"
@@ -336,7 +375,8 @@ jobs:
                           log.append("ERROR: $path\n")
                       }
                   }
-                  return "Selesai ($ok dari 8 file) di ${dir.name}/$outName\n\n$log\nBelum teridentifikasi, tidak disalin:\n$skipped"
+                  val rest = if (skipped.isEmpty()) "" else "\nTidak dikenali, tidak disalin:\n$skipped"
+                  return "Selesai ($ok dari 26 file) di ${dir.name}/$outName\n\n$log$rest"
               }
 
               private fun walk(tree: Uri, docId: String, prefix: String, depth: Int, onFile: (Uri, String) -> Unit) {
