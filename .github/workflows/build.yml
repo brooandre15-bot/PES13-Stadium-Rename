@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "1.1"
+                  versionCode = 4
+                  versionName = "1.3"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -123,19 +123,39 @@ jobs:
           import android.graphics.drawable.GradientDrawable
           import android.net.Uri
           import android.os.Bundle
+          import android.provider.DocumentsContract
           import android.view.View
+          import android.view.WindowManager
           import android.widget.*
           import androidx.activity.result.contract.ActivityResultContracts
           import androidx.appcompat.app.AppCompatActivity
           import androidx.documentfile.provider.DocumentFile
+          import java.io.ByteArrayOutputStream
+          import java.nio.ByteBuffer
+          import java.nio.ByteOrder
+          import java.util.zip.CRC32
+          import java.util.zip.Inflater
 
           data class Slot(val n: String, val id: Int) {
-              override fun toString() = if (id > 0) "$n (unnamed_$id-${id + 13})" else n
+              override fun toString() = if (id > 0) "$n (unnamed_$id-${id + 25})" else n
           }
 
           class MainActivity : AppCompatActivity() {
               private var u: Uri? = null
               private lateinit var tvFolder: TextView
+
+              private var report = ""
+
+              private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+                  if (uri != null) {
+                      try {
+                          contentResolver.openOutputStream(uri, "wt")!!.use { it.write(report.toByteArray()) }
+                          Toast.makeText(this, "Daftar tersimpan", Toast.LENGTH_LONG).show()
+                      } catch (e: Exception) {
+                          Toast.makeText(this, "Gagal menyimpan: ${e.message}", Toast.LENGTH_LONG).show()
+                      }
+                  }
+              }
 
               private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                   if (uri != null) {
@@ -234,7 +254,54 @@ jobs:
                           }
                       }
                   }
-                  listOf(title, btnFolder, tvFolder, spinner, manual, gap(28), btnGo, gap(24), tvLog)
+                  val btnList = Button(this).apply {
+                      text = "3. Buat Daftar File (untuk dicek)"
+                      setTextColor(Color.WHITE)
+                      background = rounded("#6A1B9A")
+                  }
+                  btnList.setOnClickListener {
+                      val root = u
+                      if (root == null) {
+                          tvLog.text = "Pilih folder dulu"
+                      } else {
+                          btnList.isEnabled = false
+                          tvLog.text = "Membaca file, jangan tutup aplikasi..."
+                          window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                          val folderName = DocumentFile.fromTreeUri(this, root)?.name ?: "folder"
+                          Thread {
+                              val lines = StringBuilder()
+                              var total = 0
+                              var message: String? = null
+                              try {
+                                  walk(root, DocumentsContract.getTreeDocumentId(root), "", 0) { fileUri, path ->
+                                      val line = try {
+                                          val raw = contentResolver.openInputStream(fileUri)!!.use { it.readBytes() }
+                                          "$path|${raw.size}|${describe(raw)}"
+                                      } catch (e: Throwable) {
+                                          "$path|ERROR ${e.message}"
+                                      }
+                                      lines.append(line).append('\n')
+                                      total++
+                                      if (total % 100 == 0) runOnUiThread { tvLog.text = "Terbaca $total file..." }
+                                  }
+                              } catch (e: Throwable) {
+                                  message = "GAGAL: ${e.message}"
+                              }
+                              runOnUiThread {
+                                  window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                  btnList.isEnabled = true
+                                  if (message != null || total == 0) {
+                                      tvLog.text = message ?: "File .bin kosong!"
+                                  } else {
+                                      report = lines.toString()
+                                      tvLog.text = "$total file terbaca. Simpan daftarnya lalu kirim."
+                                      saver.launch("daftar_$folderName.txt")
+                                  }
+                              }
+                          }.start()
+                      }
+                  }
+                  listOf(title, btnFolder, tvFolder, spinner, manual, gap(28), btnGo, gap(24), btnList, gap(24), tvLog)
                       .forEach { layout.addView(it) }
                   scroll.addView(layout)
                   setContentView(scroll)
@@ -256,7 +323,15 @@ jobs:
                   }
               }
 
-              private fun clean(s: String) = s.trim().lowercase().replace('-', '_')
+              private fun clean(s: String) = s.trim().lowercase().replace('_', '-')
+
+              // Urutan 26 file GDB (belum teruji di game)
+              private val gdbOrder = listOf(
+                  "3dmodel.bin", "parameter.bin", "global_texture_1.bin", "global_texture_2.bin",
+                  "stadium_board_1.bin", "stadium_board_2.bin"
+              ) + listOf("day-fine", "day-rain", "night-fine", "night-rain").flatMap { weather ->
+                  listOf("model", "texture_1", "turf", "sky", "lightmap").map { "$weather/$it.bin" }
+              }
 
               private fun process(start: Int): String {
                   val uri = u ?: return "Pilih folder dulu"
@@ -268,24 +343,27 @@ jobs:
                   if (bins.isEmpty()) return "File .bin kosong!"
 
                   // Peta buatan sendiri (opsional), per baris: day-fine/turf.bin=0
-                  val map = mutableMapOf<String, Int>()
+                  val map = gdbOrder.mapIndexed { i, name -> clean(name) to i }.toMap().toMutableMap()
                   all.firstOrNull { it.second.equals("gdb_map.txt", true) }?.let { (file, _) ->
                       contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { reader ->
                           reader.readLines().forEach { line ->
                               val value = line.substringAfter('=', "").trim().toIntOrNull()
-                              if (value != null && value in 0..13) map[clean(line.substringBefore('='))] = value
+                              if (value != null && value in 0..25) map[clean(line.substringBefore('='))] = value
                           }
                       }
                   }
 
                   val unnamed = Regex("unnamed_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
+                  val minOld = bins.mapNotNull {
+                      unnamed.matchEntire(it.second.substringAfterLast('/'))?.groupValues?.get(1)?.toIntOrNull()
+                  }.minOrNull() ?: 0
                   val plan = bins.map { (file, path) ->
                       val match = unnamed.matchEntire(path.substringAfterLast('/'))
-                      val old = match?.groupValues?.get(1)?.toIntOrNull()
                       val offset = if (match != null) {
-                          if (old != null && old >= 234 && old < 234 + names.size * 14) (old - 234) % 14 else null
+                          match.groupValues[1].toIntOrNull()?.let { it - minOld }?.takeIf { it in 0..25 }
                       } else {
-                          map[clean(path)]
+                          val p = clean(path)
+                          map.entries.firstOrNull { p == it.key || p.endsWith("/" + it.key) }?.value
                       }
                       Triple(file, path, offset)
                   }
@@ -296,7 +374,7 @@ jobs:
                   var ok = 0
                   for ((file, path, offset) in plan) {
                       if (offset == null) {
-                          log.append("LEWATI (belum ada peta): $path\n")
+                          log.append("LEWATI (tidak dikenali): $path\n")
                           continue
                       }
                       if (offset in repeated) {
@@ -314,7 +392,73 @@ jobs:
                           log.append("ERROR: $path\n")
                       }
                   }
-                  return "Selesai ($ok file) di ${dir.name}/dt07_output:\n\n$log"
+                  return "Selesai ($ok file) di ${dir.name}/dt07_output\nUrutan belum teruji, backup dt07.img dahulu.\n\n$log"
+              }
+
+              private fun walk(tree: Uri, docId: String, prefix: String, depth: Int, onFile: (Uri, String) -> Unit) {
+                  val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+                  val columns = arrayOf(
+                      DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                      DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                      DocumentsContract.Document.COLUMN_MIME_TYPE
+                  )
+                  val rows = mutableListOf<Triple<String, String, Boolean>>()
+                  contentResolver.query(children, columns, null, null, null)?.use { c ->
+                      while (c.moveToNext()) {
+                          val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                          rows.add(Triple(c.getString(0), c.getString(1) ?: "", isDir))
+                      }
+                  }
+                  for ((id, name, isDir) in rows.sortedBy { it.second }) {
+                      if (isDir) {
+                          if (depth < 3 && !name.startsWith("dt07_output")) walk(tree, id, "$prefix$name/", depth + 1, onFile)
+                      } else if (name.endsWith(".bin", true)) {
+                          onFile(DocumentsContract.buildDocumentUriUsingTree(tree, id), "$prefix$name")
+                      }
+                  }
+              }
+
+              private fun describe(raw: ByteArray): String {
+                  fun hex(b: ByteArray, from: Int, n: Int) =
+                      (from until minOf(from + n, b.size)).joinToString("") { "%02x".format(b[it].toInt() and 255) }
+                  if (raw.size < 16 || String(raw, 3, 5, Charsets.US_ASCII) != "WESYS") return "mentah|${hex(raw, 0, 16)}"
+                  val inflater = Inflater()
+                  val stream = ByteArrayOutputStream()
+                  try {
+                      inflater.setInput(raw, 16, raw.size - 16)
+                      val buffer = ByteArray(65536)
+                      while (!inflater.finished()) {
+                          val n = inflater.inflate(buffer)
+                          if (n == 0) break
+                          stream.write(buffer, 0, n)
+                      }
+                  } finally {
+                      inflater.end()
+                  }
+                  val d = stream.toByteArray()
+                  val crc = CRC32().apply { update(d) }.value
+                  val head = "unz=${d.size}|crc=${java.lang.Long.toHexString(crc)}"
+                  val b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN)
+                  val count = if (d.size >= 8) b.getInt(0) else 0
+                  val toc = if (d.size >= 8) b.getInt(4) else 0
+                  if (count !in 1..4096 || toc < 8 || toc.toLong() + 4L * count > d.size) {
+                      return "$head|n=$count|${hex(d, 0, 16)}"
+                  }
+                  val offsets = IntArray(count) { b.getInt(toc + 4 * it) }
+                  val parts = (0 until minOf(count, 12)).mapNotNull { i ->
+                      val o = offsets[i]
+                      if (o < 0 || o > d.size - 16) {
+                          null
+                      } else {
+                          val end = if (i + 1 < count && offsets[i + 1] > o) offsets[i + 1] else d.size
+                          var info = "${hex(d, o, 8)}:${end - o}"
+                          if (o <= d.size - 36 && String(d, o + 16, 4, Charsets.US_ASCII) == "DDS ") {
+                              info += ":${b.getInt(o + 32)}x${b.getInt(o + 28)}"
+                          }
+                          info
+                      }
+                  }
+                  return "$head|n=$count|${parts.joinToString(";")}"
               }
 
               private fun copy(src: DocumentFile, dstDir: DocumentFile, name: String): Boolean = try {
