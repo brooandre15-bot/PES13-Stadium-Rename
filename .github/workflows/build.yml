@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 10
-                  versionName = "5.0"
+                  versionCode = 11
+                  versionName = "5.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -94,7 +94,7 @@ jobs:
 
           cat > app/src/main/res/values/strings.xml <<'EOF'
           <resources>
-              <string name="app_name">PES13 Stadium Renamer</string>
+              <string name="app_name">Tools GDB</string>
           </resources>
           EOF
 
@@ -414,7 +414,7 @@ jobs:
                       setPadding(44, 48, 44, 48)
                   }
                   val title = TextView(this).apply {
-                      text = "PES 2013 Stadium Renamer"
+                      text = "Tools GDB by DalLbo"
                       textSize = 22f
                       setTypeface(null, Typeface.BOLD)
                       setTextColor(Color.parseColor("#66BB6A"))
