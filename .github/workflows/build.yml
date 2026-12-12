@@ -75,8 +75,8 @@ jobs:
                   applicationId = "com.pes13.stadiumrenamer"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 11
-                  versionName = "5.1"
+                  versionCode = 12
+                  versionName = "5.2"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -187,7 +187,7 @@ jobs:
               )
 
 
-              private fun build(slot: Int): Map<String, Int> {
+              private fun build07(slot: Int): Map<String, Int> {
                   val t = LinkedHashMap<String, Int>()
                   WEATHERS.forEachIndexed { w, weather ->
                       t["$weather/turf.bin"] = 58 + 4 * slot + w
@@ -209,15 +209,64 @@ jobs:
                   return t
               }
 
-              private val tables by lazy { (1..45).map { build(it) } }
-
-              private val reverse by lazy {
-                  val r = HashMap<Int, MutableList<Pair<Int, String>>>()
-                  for (slot in 1..45) for ((key, n) in table(slot)) r.getOrPut(n) { mutableListOf() }.add(slot to key)
-                  r
+              // dt0f.img: 3 slot stadion tambahan (k = 1..3), disusun dari daftar dt0f
+              private fun build0f(k0: Int): Map<String, Int> {
+                  val k = k0 - 1
+                  val t = LinkedHashMap<String, Int>()
+                  WEATHERS.forEachIndexed { w, weather ->
+                      t["$weather/turf.bin"] = 2165 + 4 * k + w
+                      t["$weather/model.bin"] = 2533 + 4 * k + w
+                      t["$weather/#x"] = 2549 + 4 * k + w
+                      t["$weather/sky.bin"] = 2565 + 4 * k + w
+                      t["$weather/lightmap.bin"] = 2581 + 4 * k + w
+                      for (n in 0 until 22) t["$weather/texture-${n + 1}.bin"] = 2266 + 22 * (4 * k + w) + n
+                  }
+                  for (n in 0 until 22) t["global-texture-${n + 1}.bin"] = 2616 + 22 * k + n
+                  t["3dmodel.bin"] = 2682 + k
+                  t["parameter.bin"] = 2686 + k
+                  t["#board4"] = 2696 + 4 * k
+                  t["stadium-board-1.bin"] = 2697 + 4 * k
+                  t["stadium-board-2.bin"] = 2698 + 4 * k
+                  t["#board3"] = 2699 + 4 * k
+                  return t
               }
 
-              fun table(slot: Int): Map<String, Int> = tables[slot - 1]
+              class Img(val tables: List<Map<String, Int>>) {
+                  private val reverse = HashMap<Int, MutableList<Pair<Int, String>>>().also { r ->
+                      tables.forEachIndexed { i, m ->
+                          for ((key, n) in m) r.getOrPut(n) { mutableListOf() }.add((i + 1) to key)
+                      }
+                  }
+
+                  fun table(slot: Int): Map<String, Int> = tables[slot - 1]
+
+                  // Nomor dari nama seperti unnamed_90.bin (awalan bebas)
+                  fun number(path: String): Int? {
+                      val name = path.substringAfterLast('/')
+                      val n = Regex(".+_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
+                          .matchEntire(name)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+                      return if (reverse.containsKey(n)) n else null
+                  }
+
+                  // Stadion asal yang paling banyak cocok
+                  fun mainSource(numbers: List<Int>): Int {
+                      val sure = numbers.filter { reverse[it]?.size == 1 }
+                      val votes = (if (sure.isEmpty()) numbers else sure)
+                          .flatMap { n -> reverse[n].orEmpty().map { it.first }.distinct() }
+                      return votes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
+                  }
+
+                  // (stadion asal, kunci) dari sebuah nomor
+                  fun resolve(n: Int, main: Int): Pair<Int, String>? {
+                      val found = reverse[n] ?: return null
+                      return found.firstOrNull { it.first == main }
+                          ?: found.firstOrNull { it.second != "preview.bin" }
+                          ?: found.first()
+                  }
+              }
+
+              val dt07 = Img((1..45).map { build07(it) })
+              val dt0f = Img((1..3).map { build0f(it) })
 
               // Nama GDB dari path file; null kalau bukan nama GDB
               fun gdbKey(path: String): String? {
@@ -226,35 +275,11 @@ jobs:
                   val parent = parts.getOrNull(parts.size - 2)
                   if (parent != null && parent in WEATHERS) {
                       val key = "$parent/$name"
-                      if (table(1).containsKey(key) || name.startsWith("texture-")) return key
+                      if (dt07.table(1).containsKey(key) || name.startsWith("texture-")) return key
                   }
                   if (name == "3dmodel.bin" || name == "parameter.bin" || name == "preview.bin") return name
                   if (Regex("(global-texture|stadium-board)-\\d+\\.bin").matches(name)) return name
                   return null
-              }
-
-              // Nomor dari nama seperti unnamed_90.bin (awalan bebas)
-              fun number(path: String): Int? {
-                  val name = path.substringAfterLast('/')
-                  val n = Regex(".+_(\\d+)\\.bin", RegexOption.IGNORE_CASE)
-                      .matchEntire(name)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-                  return if (reverse.containsKey(n)) n else null
-              }
-
-              // Stadion asal yang paling banyak cocok
-              fun mainSource(numbers: List<Int>): Int {
-                  val sure = numbers.filter { reverse[it]?.size == 1 }
-                  val votes = (if (sure.isEmpty()) numbers else sure)
-                      .flatMap { n -> reverse[n].orEmpty().map { it.first }.distinct() }
-                  return votes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
-              }
-
-              // (stadion asal, kunci) dari sebuah nomor
-              fun resolve(n: Int, main: Int): Pair<Int, String>? {
-                  val found = reverse[n] ?: return null
-                  return found.firstOrNull { it.first == main }
-                      ?: found.firstOrNull { it.second != "preview.bin" }
-                      ?: found.first()
               }
 
               fun gdbName(key: String): String {
@@ -287,7 +312,8 @@ jobs:
           import java.util.zip.Inflater
 
           data class Slot(val n: Int) {
-              override fun toString() = "$n. ${STADIUM_NAMES[n - 1]}"
+              override fun toString() =
+                  if (n > 45) "dt0f slot ${n - 45} (stadion tambahan ${n - 45})" else "$n. ${STADIUM_NAMES[n - 1]}"
           }
 
           class Src(val uri: Uri, val path: String)
@@ -298,7 +324,10 @@ jobs:
               private var dest: Uri? = null
               private var report = ""
               private val buttons = mutableListOf<Button>()
-              private val list = (1..45).map { Slot(it) }
+              private val list = (1..48).map { Slot(it) }
+              private var img = Peta.dt07
+              private fun imgOf(slot: Int) = if (slot > 45) Peta.dt0f else Peta.dt07
+              private fun idxOf(slot: Int) = if (slot > 45) slot - 45 else slot
               private lateinit var tvSource: TextView
               private lateinit var tvDest: TextView
               private lateinit var tvLog: TextView
@@ -437,6 +466,7 @@ jobs:
                   }
                   val prefix = input("Awalan nama baru (kosong = unnamed)")
                   val keep = check("Simpan file asli (Keep Files)", true)
+                  val fromF = check("File sumber (unnamed) berasal dari dt0f.img", false)
                   val preview = check("Ikutkan preview.bin (berisiko, lihat catatan)", false)
                   val stadiumName = input("Nama stadion untuk folder GDB")
 
@@ -448,6 +478,7 @@ jobs:
                       val head = prefix.text.toString().replace(Regex("[^A-Za-z0-9 _.-]"), "").trim().trimEnd('_')
                           .ifEmpty { "unnamed" }
                       val keepFiles = keep.isChecked
+                      img = if (fromF.isChecked) Peta.dt0f else Peta.dt07
                       val withPreview = preview.isChecked
                       val start = {
                           background("Menyalin file, tunggu sebentar...") { process(slot, head, keepFiles, withPreview) }
@@ -464,6 +495,7 @@ jobs:
                       }
                   }
                   val btnCheck = button("Cek File & Ketersediaan Stadion", "#EF6C00") {
+                      img = if (fromF.isChecked) Peta.dt0f else Peta.dt07
                       background("Mengecek file...") { checkFiles() }
                   }
                   val btnExport = button("unnamed -> Folder GDB (Stadium Server)", "#00695C") {
@@ -471,6 +503,7 @@ jobs:
                       if (name.isEmpty()) {
                           tvLog.text = "Isi dulu nama stadion"
                       } else {
+                          img = if (fromF.isChecked) Peta.dt0f else Peta.dt07
                           background("Membuat folder GDB...") { export(name) }
                       }
                   }
@@ -526,7 +559,7 @@ jobs:
                   listOf(
                       title, btnFolder, gap(16), btnFiles, tvSource,
                       label("Stadion tujuan:", "#B0BEC5"), spinner, gap(24), btnDest, tvDest,
-                      prefix, keep, preview, gap(16), btnGo, gap(24), btnCheck, gap(40),
+                      prefix, keep, fromF, preview, gap(16), btnGo, gap(24), btnCheck, gap(40),
                       stadiumName, btnExport, gap(40), btnList, gap(24), tvLog
                   ).forEach { layout.addView(it) }
                   scroll.addView(layout)
@@ -545,7 +578,7 @@ jobs:
                   for (f in dir.listFiles()) {
                       val name = f.name ?: continue
                       if (f.isDirectory) {
-                          if (depth < 3 && !name.startsWith("dt07_output") && name != "gdb_output") {
+                          if (depth < 3 && !name.startsWith("dt07_output") && !name.startsWith("dt0f_output") && name != "gdb_output") {
                               scan(f, "$prefix$name/", depth + 1, out)
                           }
                       } else {
@@ -576,21 +609,21 @@ jobs:
               private fun child(dir: DocumentFile, name: String): DocumentFile =
                   dir.findFile(name) ?: dir.createDirectory(name) ?: throw IllegalStateException("Gagal membuat folder $name")
 
-              private fun mainSource(files: List<Src>) = Peta.mainSource(
-                  files.filter { Peta.gdbKey(it.path) == null }.mapNotNull { Peta.number(it.path) }
+              private fun mainSource(files: List<Src>) = img.mainSource(
+                  files.filter { Peta.gdbKey(it.path) == null }.mapNotNull { img.number(it.path) }
               )
 
               // Kunci file di dalam stadion, baik dari nama GDB maupun dari nomor
               private fun keyOf(path: String, main: Int): Pair<Int, String>? =
-                  Peta.gdbKey(path)?.let { 0 to it } ?: Peta.number(path)?.let { Peta.resolve(it, main) }
+                  Peta.gdbKey(path)?.let { 0 to it } ?: img.number(path)?.let { img.resolve(it, main) }
 
               private fun process(slot: Int, head: String, keep: Boolean, withPreview: Boolean): String {
                   val files = sources()
                   if (files.isEmpty()) return "Pilih folder atau file .bin dulu"
                   val base = outputRoot() ?: return "Untuk file manual, pilih dulu Folder Simpan"
                   val main = mainSource(files)
-                  val table = Peta.table(slot)
-                  val outName = "dt07_output_slot$slot"
+                  val table = imgOf(slot).table(idxOf(slot))
+                  val outName = if (slot > 45) "dt0f_output_slot${idxOf(slot)}" else "dt07_output_slot$slot"
                   var out: DocumentFile? = null
                   val log = StringBuilder()
                   val skipped = StringBuilder()
@@ -641,14 +674,14 @@ jobs:
                       r.append("Format: folder GDB (Stadium Server)\n")
                   } else {
                       r.append("File ini milik:\n")
-                      for ((slot, n) in origins) r.append("  ${list[slot - 1]} ($n file)\n")
+                      for ((slot, n) in origins) r.append("  ${if (img === Peta.dt0f) "dt0f slot $slot" else "${list[slot - 1]}"} ($n file)\n")
                   }
                   val keys = found.map { it.second }.filter { it != "preview.bin" }
                   if (keys.isNotEmpty()) {
                       val full = mutableListOf<String>()
                       val partial = StringBuilder()
                       for (s in list) {
-                          val n = keys.count { Peta.table(s.n).containsKey(it) }
+                          val n = keys.count { imgOf(s.n).table(idxOf(s.n)).containsKey(it) }
                           if (n == keys.size) full.add("  $s\n") else partial.append("  $s ($n/${keys.size})\n")
                       }
                       r.append("\nSEMUA file muat di (${full.size} stadion):\n")
@@ -673,7 +706,7 @@ jobs:
                   val used = HashSet<String>()
                   var ok = 0
                   for (file in files) {
-                      val key = Peta.number(file.path)?.let { Peta.resolve(it, main) }?.second
+                      val key = img.number(file.path)?.let { img.resolve(it, main) }?.second
                       if (key == null || '#' in key) {
                           skipped.append("  ${file.path}\n")
                           continue
@@ -715,7 +748,7 @@ jobs:
                   }
                   for ((id, name, isDir) in rows.sortedBy { it.second }) {
                       if (isDir) {
-                          if (depth < 3 && !name.startsWith("dt07_output")) walk(tree, id, "$prefix$name/", depth + 1, onFile)
+                          if (depth < 3 && !name.startsWith("dt07_output") && !name.startsWith("dt0f_output")) walk(tree, id, "$prefix$name/", depth + 1, onFile)
                       } else if (name.endsWith(".bin", true)) {
                           onFile(DocumentsContract.buildDocumentUriUsingTree(tree, id), "$prefix$name")
                       }
